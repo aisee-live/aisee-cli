@@ -428,3 +428,40 @@ describe("channels select — reconciliation", () => {
     expect(out).toContain("bound on only one side");
   });
 });
+
+describe("analysis report identity scoring", () => {
+  it("shows indirect recognition with the new scoring version", async () => {
+    const { reportModule } = await import("../src/modules/analysis/index.ts");
+    const version = "highest_valid_tier_v1";
+    setHandler(() => ({
+      url: "https://example.com",
+      result: {
+        result: { total_score: 62, identity_score_version: version },
+        code_ai_presence_analyzer: {
+          result: { total_score: 62, identity_score_version: version },
+          code_ai_presence_analyzer_model: {
+            __model: "test/model",
+            result: { total_score: 62, identity_score_version: version },
+            brand: {
+              score: 20,
+              match_type: "product_match",
+              identity_match: { type: "product", name: "Example Product" }
+            }
+          }
+        }
+      }
+    }));
+
+    const prior = process.argv;
+    process.argv = [...prior, "--verbose"];
+    try {
+      const result = await withFormat("markdown", () =>
+        reportModule.execute({ url: "https://example.com", section: "summary" })
+      );
+      expect(result).toContain(version);
+      expect(result).toContain("Product: Example Product");
+    } finally {
+      process.argv = prior;
+    }
+  });
+});

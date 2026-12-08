@@ -755,7 +755,8 @@ function buildReportMarkdown(record: Record<string, unknown>, section: string, v
 
 function summarizeHistoryRecord(record: Record<string, unknown>): Record<string, unknown> {
   const resultObj = record.result as Record<string, unknown> | undefined;
-  const childrenScores = (resultObj?.children_scores ?? {}) as Record<string, number>;
+  const summary = (resultObj?.result ?? resultObj) as Record<string, unknown> | undefined;
+  const childrenScores = (summary?.children_scores ?? {}) as Record<string, number>;
 
   const subScores: Record<string, string> = {};
   for (const [code, score] of Object.entries(childrenScores)) {
@@ -763,13 +764,14 @@ function summarizeHistoryRecord(record: Record<string, unknown>): Record<string,
     subScores[key] = typeof score === "number" ? score.toFixed(2) : String(score);
   }
 
-  const totalScore = record.score ?? resultObj?.total_score;
+  const totalScore = summary && "total_score" in summary ? summary.total_score : record.score;
 
   return {
     id: record.id,
     code: record.code,
     status: record.status,
     total_score: typeof totalScore === "number" ? totalScore.toFixed(2) : (totalScore ?? "-"),
+    identity_score_version: summary?.identity_score_version ?? "legacy",
     ...subScores,
     url: record.url,
     created_at: typeof record.created_at === "string" ? formatTimestamp(record.created_at) : record.created_at,

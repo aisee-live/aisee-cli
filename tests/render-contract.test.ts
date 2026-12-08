@@ -428,3 +428,81 @@ describe("channels select — reconciliation", () => {
     expect(out).toContain("bound on only one side");
   });
 });
+
+describe("analysis report identity scoring", () => {
+  it("shows indirect recognition with the new scoring version", async () => {
+    const { reportModule } = await import("../src/modules/analysis/index.ts");
+    const version = "highest_valid_tier_v1";
+    setHandler(() => ({
+      url: "https://example.com",
+      result: {
+        result: { total_score: 62, identity_score_version: version },
+        code_ai_presence_analyzer: {
+          result: { total_score: 62, identity_score_version: version },
+          code_ai_presence_analyzer_model: {
+            __model: "test/model",
+            result: { total_score: 62, identity_score_version: version },
+            brand: {
+              score: 20,
+              match_type: "product_match",
+              identity_match: { type: "product", name: "Example Product" }
+            }
+          }
+        }
+      }
+    }));
+
+    const prior = process.argv;
+    process.argv = [...prior, "--verbose"];
+    try {
+      const result = await withFormat("markdown", () =>
+        reportModule.execute({ url: "https://example.com", section: "summary" })
+      );
+      expect(result).toContain(version);
+      expect(result).toContain("Product: Example Product");
+    } finally {
+      process.argv = prior;
+    }
+  });
+});
+
+describe("analysis report history identity scoring", () => {
+  it("labels old and new scores separately and preserves unavailable scores", async () => {
+    const { reportModule } = await import("../src/modules/analysis/index.ts");
+    setHandler(() => ({
+      items: [
+        { id: "legacy", score: 0, result: { total_score: 0 } },
+        { id: "current", score: 0, result: { total_score: null, identity_score_version: "highest_valid_tier_v1" } },
+      ]
+    }));
+    const result = await withFormat("json", () => reportModule.execute({ url: "https://example.com", history: true }));
+    expect(result.items.map(({ total_score, identity_score_version }: Record<string, unknown>) =>
+      ({ total_score, identity_score_version })
+    )).toEqual([
+      { total_score: "0.00", identity_score_version: "legacy" },
+      { total_score: "-", identity_score_version: "highest_valid_tier_v1" },
+    ]);
+  });
+});
+
+describe("analysis report historical detail", () => {
+  it("loads the detail behind the selected version for a section report", async () => {
+    const { reportModule } = await import("../src/modules/analysis/index.ts");
+    const version = "highest_valid_tier_v1";
+    setHandler(({ url }) => {
+      if (url === "/task") return { items: [{ id: "historical", result: { total_score: 62, identity_score_version: version } }] };
+      if (url === "/task/detail/historical") return {
+        id: "historical",
+        url: "https://example.com",
+        result: { code_ai_presence_analyzer: { result: { total_score: 62, identity_score_version: version } } }
+      };
+      throw new Error(`Unexpected request ${url}`);
+    });
+    const report = await withFormat("markdown", () =>
+      reportModule.execute({ url: "https://example.com", section: "presence", ver: "7.0" })
+    );
+    expect(report).toContain(version);
+    expect(report).toContain("62.00");
+    expect(calls.map((call) => call.url)).toEqual(["/task", "/task/detail/historical"]);
+  });
+});

@@ -212,8 +212,10 @@ export const analysisClient = {
           user_id: options.user_id
         }
       }));
-      if (response.data?.items?.length > 0) {
-        return response.data.items[0];
+      const taskId = response.data?.items?.[0]?.id;
+      if (typeof taskId === "string" && taskId) {
+        const detail = await cx(analysisAxios.get(`/task/detail/${encodeURIComponent(taskId)}`));
+        return detail.data;
       }
       return { success: false, error: `Version ${options.version} not found` };
     } else {

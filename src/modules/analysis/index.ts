@@ -103,6 +103,9 @@ function extractSectionDisplay(sectionResult: Record<string, unknown>): Record<s
     out.total_score = (sectionResult.total_score as number).toFixed(2);
   }
   if (sectionResult.grade) out.grade = String(sectionResult.grade);
+  if (typeof sectionResult.identity_score_version === "string") {
+    out.identity_score_version = sectionResult.identity_score_version;
+  }
 
   const breakdown = sectionResult.score_breakdown as Record<string, number> | undefined;
   if (breakdown && typeof breakdown === "object") {
@@ -147,6 +150,7 @@ function summarizeReport(record: Record<string, unknown>, section = "summary"): 
     }
     return {
       ...meta,
+      ...(typeof agg?.identity_score_version === "string" ? { identity_score_version: agg.identity_score_version } : {}),
       total_score: typeof agg?.total_score === "number" ? (agg.total_score as number).toFixed(2) : "-",
       ...subScores,
     };
@@ -220,7 +224,19 @@ function collectAIPresenceModels(analyzerData: Record<string, unknown> | undefin
     const fullModel = String(v?.__model ?? "");
     const [platform, model] = fullModel.includes("/") ? fullModel.split("/") : ["", fullModel];
     const result = v?.result as Record<string, unknown> | undefined;
-    const brand = (v?.brand as Record<string, unknown> | undefined)?.score;
+    const brandData = v?.brand as Record<string, unknown> | undefined;
+    const brand = brandData?.score;
+    const versionedIdentity = typeof result?.identity_score_version === "string";
+    const matchType = brandData?.match_type;
+    const matchedName = (brandData?.identity_match as Record<string, unknown> | undefined)?.name;
+    const indirectIdentity = matchType === "product_match" ? "Product" : matchType === "domain_match" ? "Website" : "";
+    const name = versionedIdentity
+      ? matchType === "exact_match"
+        ? boolGlyph(25)
+        : indirectIdentity && typeof matchedName === "string"
+          ? `${boolGlyph(0)} (${indirectIdentity}: ${matchedName})`
+          : boolGlyph(0)
+      : boolGlyph(brand);
     const industry = (v?.industry as Record<string, unknown> | undefined)?.score;
     const citation = (v?.citation as Record<string, unknown> | undefined)?.score;
     const coverageRatio = (v?.coverage as Record<string, unknown> | undefined)?.coverage_ratio;
@@ -230,7 +246,7 @@ function collectAIPresenceModels(analyzerData: Record<string, unknown> | undefin
     rows.push({
       Platform: modelPlatformName(platform || model),
       Model: model || "(unknown)",
-      Name: boolGlyph(brand),
+      Name: name,
       Industry: boolGlyph(industry),
       Citation: boolGlyph(citation),
       Coverage: typeof coverageRatio === "number" ? `${(coverageRatio * 100).toFixed(0)}%` : "-",
@@ -558,6 +574,9 @@ function buildReportMarkdown(record: Record<string, unknown>, section: string, v
       "";
 
     parts.push("## Score", "");
+    if (typeof agg?.identity_score_version === "string") {
+      parts.push(`Identity scoring: ${agg.identity_score_version}`, "");
+    }
     if (totalScore !== null) {
       parts.push(`**${totalScore.toFixed(1)}** / 100`, "");
     } else {
@@ -687,6 +706,9 @@ function buildReportMarkdown(record: Record<string, unknown>, section: string, v
     score["Total Score"] = (sectionResult.total_score as number).toFixed(2);
   }
   if (sectionResult.grade) score["Grade"] = String(sectionResult.grade);
+  if (typeof sectionResult.identity_score_version === "string") {
+    score["Identity Scoring"] = sectionResult.identity_score_version;
+  }
   if (typeof sectionResult.actions === "number") score["Actions"] = sectionResult.actions;
   if (Object.keys(score).length > 0) {
     parts.push("## Score", "", mdKeyValueTable(score), "");
@@ -733,7 +755,8 @@ function buildReportMarkdown(record: Record<string, unknown>, section: string, v
 
 function summarizeHistoryRecord(record: Record<string, unknown>): Record<string, unknown> {
   const resultObj = record.result as Record<string, unknown> | undefined;
-  const childrenScores = (resultObj?.children_scores ?? {}) as Record<string, number>;
+  const summary = (resultObj?.result ?? resultObj) as Record<string, unknown> | undefined;
+  const childrenScores = (summary?.children_scores ?? {}) as Record<string, number>;
 
   const subScores: Record<string, string> = {};
   for (const [code, score] of Object.entries(childrenScores)) {
@@ -741,13 +764,14 @@ function summarizeHistoryRecord(record: Record<string, unknown>): Record<string,
     subScores[key] = typeof score === "number" ? score.toFixed(2) : String(score);
   }
 
-  const totalScore = record.score ?? resultObj?.total_score;
+  const totalScore = summary && "total_score" in summary ? summary.total_score : record.score;
 
   return {
     id: record.id,
     code: record.code,
     status: record.status,
     total_score: typeof totalScore === "number" ? totalScore.toFixed(2) : (totalScore ?? "-"),
+    identity_score_version: summary?.identity_score_version ?? "legacy",
     ...subScores,
     url: record.url,
     created_at: typeof record.created_at === "string" ? formatTimestamp(record.created_at) : record.created_at,
